@@ -1,0 +1,87 @@
+{
+  "_notes": {
+    "source": "Cooper's placeholders; PNNL-29052 has no fish facility data",
+    "service_times_h": "PLACEHOLDER; the separator is passive bars, so a fixed delay with no queue",
+    "probabilities": "PLACEHOLDER (sampled = sent to the holding tank for tagging, pit_detect, facility_mortality)",
+    "raceway_capacity": "PLACEHOLDER",
+    "routing": "PLACEHOLDER policy, confirm from facility docs",
+    "transport schedule": "set by barge departures_per_day in barge_default.json",
+    "handling": "Table 3.2, per species, applied to sampled fish; each step is conditional on the one before: size_ineligible = wrong size / (handled - previously tagged); condition_excluded = excluded / met criteria; tagged = tagged / (met - excluded); tagging_mortality and pit_tag_loss = count / tagged. previously_tagged is the published share of handled fish already tagged, used only to check the simulation (the tags themselves are set when fish are generated, from pit_tag_rate in passage_default.json)",
+    "tagging": "PNNL-29052 section 3 tagging procedure, run the morning after collection: session_window_h 2-4 h, batch_size 15-25 fish netted at a time, knockdown_h 2-3 min (one anesthetist, one fish at a time), surgeons 2-4 in a preset order, surgery_h 30-40 s, blade_uv_h 5 min, bucket_size 3-6 fish per recovery bucket, recovery_h 12-30 h before transport. PLACEHOLDERS (not in the report text): session_start_hour, net_batch_h, data_station_h, blades_per_surgeon (1 = surgeon waits for the UV)",
+    "operating_mode": "return_to_river (default): untagged fish go back to the river and only fish tagged here are transported (trucked for release). collect_for_transport: untagged fish not sent to the river wait in the raceway (raceway_capacity) for the barge's departures"
+  },
+  "service_times_h": {
+    "separator": 0.05,
+    "pit_scan": 0.02
+  },
+  "probabilities": {
+    "sampled": 0.01,
+    "pit_detect": 0.95,
+    "facility_mortality": 0.01
+  },
+  "raceway_capacity": 150,
+  "operating_mode": "return_to_river",
+  "pit_detected_go_to_river": true,
+  "sampled_go_to_river": true,
+  "handling": {
+    "CH1": {
+      "previously_tagged": 0.0313,
+      "size_ineligible": 0.0084,
+      "condition_excluded": 0.0196,
+      "tagged": 0.4868,
+      "tagging_mortality": 0.0047,
+      "pit_tag_loss": 0.0028
+    },
+    "STH": {
+      "previously_tagged": 0.0258,
+      "size_ineligible": 0.0029,
+      "condition_excluded": 0.069,
+      "tagged": 0.6499,
+      "tagging_mortality": 0.0018,
+      "pit_tag_loss": 0.0
+    },
+    "CH0": {
+      "previously_tagged": 0.015,
+      "size_ineligible": 0.1273,
+      "condition_excluded": 0.0123,
+      "tagged": 0.9131,
+      "tagging_mortality": 0.0036,
+      "pit_tag_loss": 0.0004
+    }
+  },
+  "tagging": {
+    "session_start_hour": 8,
+    "session_window_h": {
+      "min": 2,
+      "max": 4
+    },
+    "batch_size": {
+      "min": 15,
+      "max": 25
+    },
+    "net_batch_h": 0.05,
+    "knockdown_h": {
+      "min": 0.0333,
+      "max": 0.05
+    },
+    "data_station_h": 0.03,
+    "surgeons": {
+      "min": 2,
+      "max": 4
+    },
+    "surgery_h": {
+      "min": 0.0083,
+      "max": 0.0111
+    },
+    "blade_uv_h": 0.0833,
+    "blades_per_surgeon": 1,
+    "bucket_size": {
+      "min": 3,
+      "max": 6
+    },
+    "recovery_h": {
+      "min": 12,
+      "max": 30
+    }
+  }
+}

@@ -1,0 +1,167 @@
+{
+  "_notes": {
+    "source": "PNNL-29052, Survival and Passage of Yearling and Subyearling Chinook Salmon and Juvenile Steelhead at Lower Granite Dam, 2018",
+    "passage_share": "Figures 4.6 (CH1) and 4.8 (STH), percent of fish by passage, day and night; normalized when drawn",
+    "passage_survival": "Table ES.3, VIPRE estimate and SE",
+    "forebay_time_h / tailrace_time_h": "Table 4.3 (hours)",
+    "pit_tag_rate": "Table 3.2: fish already tagged / fish handled at LGR",
+    "published_efficiency": "Table 4.2, for validation only",
+    "predation_hazard_per_h": "PLACEHOLDER, to calibrate",
+    "daylight_hours": "PLACEHOLDER",
+    "pool_collection": "PLACEHOLDER rate: share of fish entering the forebay that are collected in the LGR pool and barged (barge_default.json direct and delayed survival apply)",
+    "jbs": "PLACEHOLDER",
+    "arrivals": "PLACEHOLDER run settings; CLI flags override"
+  },
+  "species": {
+    "CH1": {
+      "passage_share": {
+        "day": {
+          "JBS": 23.8,
+          "Turbine": 2.14,
+          "RSW": 44.42,
+          "Spillway": 28.6
+        },
+        "night": {
+          "JBS": 39.01,
+          "Turbine": 12.63,
+          "RSW": 26.65,
+          "Spillway": 20.63
+        }
+      },
+      "passage_survival": {
+        "Spillway": {
+          "estimate": 0.9521,
+          "se": 0.0244
+        },
+        "RSW": {
+          "estimate": 0.9855,
+          "se": 0.0172
+        },
+        "JBS": {
+          "estimate": 0.9961,
+          "se": 0.0158
+        },
+        "Turbine": {
+          "estimate": 0.8779,
+          "se": 0.0599
+        }
+      },
+      "forebay_time_h": {
+        "min": 0.53,
+        "median": 4.92,
+        "mean": 10.13,
+        "max": 135.25
+      },
+      "tailrace_time_h": {
+        "min": 0.17,
+        "median": 0.27,
+        "mean": 2.0,
+        "max": 313.65
+      },
+      "pit_tag_rate": 0.0313,
+      "published_efficiency": {
+        "SPE": {
+          "estimate": 0.6212,
+          "se": 0.0226
+        },
+        "FGE": {
+          "estimate": 0.8115,
+          "se": 0.0295
+        },
+        "FPE": {
+          "estimate": 0.9286,
+          "se": 0.012
+        }
+      }
+    },
+    "STH": {
+      "passage_share": {
+        "day": {
+          "JBS": 34.92,
+          "Turbine": 2.68,
+          "RSW": 44.91,
+          "Spillway": 16.71
+        },
+        "night": {
+          "JBS": 43.48,
+          "Turbine": 3.76,
+          "RSW": 18.48,
+          "Spillway": 33.67
+        }
+      },
+      "passage_survival": {
+        "Spillway": {
+          "estimate": 1.0003,
+          "se": 0.0119
+        },
+        "RSW": {
+          "estimate": 0.9843,
+          "se": 0.0141
+        },
+        "JBS": {
+          "estimate": 1.0111,
+          "se": 0.0087
+        },
+        "Turbine": {
+          "estimate": 0.8804,
+          "se": 0.0715
+        }
+      },
+      "forebay_time_h": {
+        "min": 0.6,
+        "median": 4.07,
+        "mean": 13.42,
+        "max": 453.43
+      },
+      "tailrace_time_h": {
+        "min": 0.17,
+        "median": 0.27,
+        "mean": 2.93,
+        "max": 1519.17
+      },
+      "pit_tag_rate": 0.0258,
+      "published_efficiency": {
+        "SPE": {
+          "estimate": 0.5735,
+          "se": 0.019
+        },
+        "FGE": {
+          "estimate": 0.9207,
+          "se": 0.0158
+        },
+        "FPE": {
+          "estimate": 0.9662,
+          "se": 0.0069
+        }
+      }
+    }
+  },
+  "sample_survival_uncertainty": true,
+  "predation_hazard_per_h": {
+    "forebay": 0.002,
+    "tailrace": 0.05
+  },
+  "daylight_hours": {
+    "start": 6,
+    "end": 20
+  },
+  "pool_collection": {
+    "rate": 0.05
+  },
+  "jbs": {
+    "n_gatewells": 18,
+    "n_orifices": 2,
+    "search_rate_per_h": 0.5,
+    "crowding_k": 0.001,
+    "pass_time_h": 0.001388888888888889,
+    "channel_time_h": 0.1,
+    "flume_time_h": 0.15
+  },
+  "arrivals": {
+    "species": "CH1",
+    "n_fish": 0,
+    "n_hours": 100,
+    "mean_interarrival_h": 0.01,
+    "start_hour": 0.0
+  }
+}

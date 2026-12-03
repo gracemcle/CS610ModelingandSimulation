@@ -1,0 +1,28 @@
+{
+  "_notes": {
+    "source": "Alexa default values.",
+    "barge_operations": "capacity_fish is the loading capacity; departures_per_day sets the facility's raceway schedule",
+    "species_data": "direct_survival = survive the trip; delayed_survival = survive after release"
+  },
+  "barge_operations": {
+    "capacity_fish": 2000,
+    "departures_per_day": 1,
+    "travel_time_h": 36.0,
+    "loading_time_h": 2.0,
+    "unloading_time_h": 1.0
+  },
+  "species_data": {
+    "CH1": {
+      "direct_survival": 0.99,
+      "delayed_survival": 0.85
+    },
+    "STH": {
+      "direct_survival": 0.995,
+      "delayed_survival": 0.9
+    },
+    "CH0": {
+      "direct_survival": 0.99,
+      "delayed_survival": 0.8
+    }
+  }
+}

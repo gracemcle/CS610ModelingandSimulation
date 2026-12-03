@@ -1,0 +1,19 @@
+{
+  "_notes": {
+    "source": "Truck that takes fish tagged at the facility to their release site (PNNL-29052 Fig 3.5: transport truck and totes). Same layout as barge_default.json, read by alexa.BargeTransport with name='truck'.",
+    "transport_operations": "PLACEHOLDER times. Release sites are R1 rkm 193, R2 rkm 171, R3 rkm 133, near the dam (rkm 173), so the trip is short; travel_time_h is one value for all sites. capacity_fish is the loading capacity. departures_per_day is not used: tagged fish leave when their recovery hold ends.",
+    "species_data": "direct_survival = survive the trip; delayed_survival = survive after release. Both 1.0: PNNL reports no trucking deaths, and post-tagging deaths are already in facility_default.json handling.tagging_mortality."
+  },
+  "transport_operations": {
+    "capacity_fish": 100,
+    "departures_per_day": 1,
+    "travel_time_h": 1.0,
+    "loading_time_h": 0.25,
+    "unloading_time_h": 0.25
+  },
+  "species_data": {
+    "CH1": {"direct_survival": 1.0, "delayed_survival": 1.0},
+    "STH": {"direct_survival": 1.0, "delayed_survival": 1.0},
+    "CH0": {"direct_survival": 1.0, "delayed_survival": 1.0}
+  }
+}

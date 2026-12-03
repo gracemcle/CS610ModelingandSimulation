@@ -1,0 +1,14 @@
+[project]
+name = "cs610-ms"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "matplotlib>=3.10.9",
+    "pandas>=3.0.3",
+    "requests>=2.34.2",
+    "rich>=15.0.0",
+    "scipy>=1.17.1",
+    "simpy>=4.1.2",
+]
