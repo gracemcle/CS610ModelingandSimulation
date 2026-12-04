@@ -22,9 +22,11 @@ import json
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import simpy
+from functools import partial, wraps
 from scipy import stats
 
 from alexa import BargeTransport
@@ -44,7 +46,29 @@ def load_config(path=PASSAGE_CONFIG):
     with open(path) as f:
         return json.load(f)
 
+def trace(env, callback):
+    """Replace the step() method of env with a tracing function that calls callbacks"""
+    
+    def get_wrapper(env_step, callback):
+        @wraps(env_step)
+        def tracing_step():
+            if len(env._queue):
+                t, prio, eid, event = env._queue[0]
+                callback(t, prio, eid, event)
+            return env_step()
+        return tracing_step
+    
+    env.step = get_wrapper(env.step, callback)
 
+
+def gather_trace(t, prio, eid, event):
+    trace_dir = "/home/grace/Develop/cs610_ms/project2/trace/trace.log"
+    
+    with open(trace_dir, "a") as f:
+        f.write(f"{t} {prio} {eid} {event} \n")
+    
+    # data.append((t, eid, type(event)))
+    
 # Random draws
 
 class TruncatedLognormal:
@@ -111,6 +135,17 @@ class Fish:
     released_time: float = 0.0
     direct_survived: bool = True
     delayed_survived: bool = True
+    
+    # Trace History
+    history: list = field(default_factory=list, repr=False)
+    _env: object = field(default=None, repr=False)
+    
+    TRACKED = {"location", "alive", "fate", "passage", "destination"}
+    
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name in self.TRACKED and self._env is not None:
+            self.history.append((self._env.now, name, value))
+        object.__setattr__(self, name, value)
 
     def die(self, where):
         self.alive = False
@@ -282,7 +317,8 @@ def arrivals(env, dam, all_fish, species, n_fish, mean_interarrival):
     for i in range(n_fish):
         yield env.timeout(rng.exponential(mean_interarrival))
         fish = Fish(id=i, species=species, t_arrive=env.now,
-                    pit_tagged=bool(rng.random() < tag_rate))
+                    pit_tagged=bool(rng.random() < tag_rate),
+                    _env=env)
         all_fish.append(fish)
         env.process(dam.pass_fish(fish))
         
@@ -293,7 +329,8 @@ def arrivals_ongoing(env, dam, all_fish, species, n_fish, mean_interarrival):
     while(True):
         yield env.timeout(rng.exponential(mean_interarrival))
         fish = Fish(id=i, species=species, t_arrive=env.now,
-                    pit_tagged=bool(rng.random() < tag_rate))
+                    pit_tagged=bool(rng.random() < tag_rate), 
+                    _env=env)
         all_fish.append(fish)
         env.process(dam.pass_fish(fish))
         i += 1
@@ -303,10 +340,22 @@ def diag(env, fish, msg):
     if DIAG:
         print(f"{env.now:7.2f}  Fish {fish.id:>4}  {msg}")
 
+def dump_fish_trace(all_fish, path):
+    with open(path, "w") as f:
+        for fish in all_fish:
+            for t, field, value in fish.history:
+                json_obj = {
+                    "id": fish.id,
+                    "time": t,
+                    "field": field,
+                    "value": value
+                }
+                f.write(json.dumps(json_obj))
+                f.write("\n")
 
 def run(config, species=None, n_fish=None, n_hours=None, mean_interarrival=None, start_hour=None,
         seed=42, facility_config=FACILITY_CONFIG, barge_config=BARGE_CONFIG, run_until=None,
-        truck_config=TRUCK_CONFIG):
+        truck_config=TRUCK_CONFIG, do_trace=False, gather_trace=gather_trace):
     """Run one replication. Arguments left as None come from config["arrivals"]."""
     arr = config["arrivals"]
     species = species or arr["species"]
@@ -314,7 +363,7 @@ def run(config, species=None, n_fish=None, n_hours=None, mean_interarrival=None,
     n_hours = n_hours or arr["n_hours"]
     mean_interarrival = mean_interarrival or arr["mean_interarrival_h"]
     start_hour = arr["start_hour"] if start_hour is None else start_hour
-
+    
     rng = np.random.default_rng(seed)
     env = simpy.Environment(initial_time=start_hour)
     dam = Dam(env, config, rng, facility_config, barge_config, truck_config)
@@ -325,6 +374,10 @@ def run(config, species=None, n_fish=None, n_hours=None, mean_interarrival=None,
     else:
         env.process(arrivals(env, dam, all_fish, species, n_fish, mean_interarrival))
         env.run()
+        
+    if do_trace:
+        dump_fish_trace(all_fish, "/home/grace/Develop/cs610_ms/project2/trace/trace.log")
+        
     return dam, all_fish
 
 
@@ -424,6 +477,7 @@ if __name__ == "__main__":
     ap.add_argument("--until", action='store_true')
     ap.add_argument("--n-hours", type=int)
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--trace", action='store_true')
     args = ap.parse_args()
 
     config = load_config(args.passage_config)
@@ -431,5 +485,7 @@ if __name__ == "__main__":
     dam, all_fish = run(config, species=species, n_fish=args.n_fish, n_hours=args.n_hours, seed=args.seed,
                         facility_config=args.facility_config,
                         barge_config=args.barge_config, run_until=args.until,
-                        truck_config=args.truck_config)
+                        truck_config=args.truck_config,
+                        do_trace=args.trace,
+                        gather_trace=gather_trace)
     summarize(dam, all_fish, species)
