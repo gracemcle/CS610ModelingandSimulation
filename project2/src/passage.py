@@ -32,6 +32,8 @@ from scipy import stats
 from alexa import BargeTransport
 from cooper_refactor import JuvenileFishFacility
 
+PROJECT_DIR = Path(__file__).resolve().parents[1]
+
 DIAG = False
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 PASSAGE_CONFIG = CONFIG_DIR / "passage_default.json"
@@ -289,7 +291,7 @@ class Dam:
             return
 
         # Bypassed fish go to the facility instead of the tailrace. The facility
-        # sets the fate (released, transported, died_facility, ...).
+        # sets the fate (released, trucked, barged, died_facility, ...).
         if fish.passage == "JBS":
             yield env.process(self.jbs.bypass_to_facility(fish))
             diag(env, fish, f"left the fish facility: {fish.fate}")
@@ -341,7 +343,7 @@ def diag(env, fish, msg):
         print(f"{env.now:7.2f}  Fish {fish.id:>4}  {msg}")
 
 def dump_fish_trace(all_fish, path):
-    with open(path, "w") as f:
+    with open(path, "w+") as f:
         for fish in all_fish:
             for t, field, value in fish.history:
                 json_obj = {
@@ -355,7 +357,7 @@ def dump_fish_trace(all_fish, path):
 
 def run(config, species=None, n_fish=None, n_hours=None, mean_interarrival=None, start_hour=None,
         seed=42, facility_config=FACILITY_CONFIG, barge_config=BARGE_CONFIG, run_until=None,
-        truck_config=TRUCK_CONFIG, do_trace=False, gather_trace=gather_trace):
+        truck_config=TRUCK_CONFIG, do_trace=False, trace_name="trace"):
     """Run one replication. Arguments left as None come from config["arrivals"]."""
     arr = config["arrivals"]
     species = species or arr["species"]
@@ -376,7 +378,7 @@ def run(config, species=None, n_fish=None, n_hours=None, mean_interarrival=None,
         env.run()
         
     if do_trace:
-        dump_fish_trace(all_fish, "/home/grace/Develop/cs610_ms/project2/trace/trace.log")
+        dump_fish_trace(all_fish, PROJECT_DIR / f"trace/{trace_name}.log")
         
     return dam, all_fish
 
@@ -478,6 +480,7 @@ if __name__ == "__main__":
     ap.add_argument("--n-hours", type=int)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--trace", action='store_true')
+    ap.add_argument("--trace-name", default="trace")
     args = ap.parse_args()
 
     config = load_config(args.passage_config)
@@ -487,5 +490,5 @@ if __name__ == "__main__":
                         barge_config=args.barge_config, run_until=args.until,
                         truck_config=args.truck_config,
                         do_trace=args.trace,
-                        gather_trace=gather_trace)
+                        trace_name=args.trace_name)
     summarize(dam, all_fish, species)

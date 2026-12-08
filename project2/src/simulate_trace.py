@@ -7,9 +7,24 @@ from curses.textpad import Textbox, rectangle
 from dataclasses import dataclass, field
 
 RIGHT = "><(((o>"
+RIGHT= "><_>"
 LEFT  = "<o)))><"
-DIES_RIGHT = "><(((x>"
-DIES_LEFT = "<x)))><"
+LEFT = "<_><"
+# DIES_RIGHT = "><(((x>"
+DIES_RIGHT = RIGHT
+# DIES_LEFT = "<x)))><"
+DIES_LEFT = LEFT
+
+BARGE = """
+                      _
+                    _|_|_
+      _____________|_____|___
+    /              |       | \\
+   /     [CARGO]   |  [o]  |  \\
+  /________________|_______|___\\
+~^~^~^~^~^~^~^~^~^~^~^~^~^~^~^~^~
+"""
+
 
 
 FISH_COLORS = [curses.COLOR_CYAN, curses.COLOR_GREEN, curses.COLOR_YELLOW,
@@ -25,10 +40,12 @@ def init_colors():
 
 # locations that mean the fish is past the dam (the tailrace event arrives with the
 # passage event, so it is not used as the exit signal)
-LEFT_DAM = {"downstream", "river", "release_site", "pool",
-            "barge_loading", "barge_in_transit", "barge_unloading"}
+# (barge_* fish are handled by the Barge. The truck is not drawn yet: its fish
+# leave the facility for the tailrace like released fish.)
+LEFT_DAM = {"downstream", "river",
+            "truck_loading", "truck_in_transit", "truck_unloading", "truck_release_site"}
 
-CELL_W, SLOT_H = 24, 6
+CELL_W, SLOT_H = 24, 4
 names = ["SPILLWAY", "RSW", "TURBINE", "JBS"]
 
 def draw_dam(stdscr, top, left):
@@ -76,6 +93,100 @@ def draw_dam(stdscr, top, left):
     
     return passage_box
 
+BARGE_LINES = BARGE.strip("\n").splitlines()
+BARGE_HULL, BARGE_WATER = BARGE_LINES[:-1], BARGE_LINES[-1]
+BARGE_W = max(map(len, BARGE_LINES))
+_MIRROR = str.maketrans("/\\[]()<>", "\\/][)(><")
+BARGE_HULL_LEFT = [line.ljust(BARGE_W)[::-1].translate(_MIRROR).replace("[OGRAC]", "[CARGO]")
+                   for line in BARGE_HULL]     # facing left, for the trip back upstream
+CARGO_HOLD = (6, 18, 3, 4)      # x_min, x_max, y_min, y_max of the hold, relative to the art
+BARGE_DOCK_X = 1                # docked at the bottom-left, in the forebay
+BARGE_SPEED = 2                 # columns per frame when sailing
+BARGE_AWAY_FRAMES = 20          # frames spent off screen before sailing back
+BARGE_MIN_DWELL = 15            # frames docked before it may leave again (lets fish be seen)
+
+# fish stages the barge owns; "to_barge" fish still wander the forebay on their own
+BARGE_STAGES = {"boarding", "aboard", "shipped"}
+
+
+class Barge:
+    """The barge that collects fish in the forebay (the trace's barge_* locations;
+    the truck's truck_* locations are separate). It docks at the bottom-left of
+    the forebay; fish fated for it swim down into the hold and wander there as
+    'o's. Once any of them is in transit, the barge sails right, under the dam
+    and off the right edge, waits, then sails back upstream to the dock empty.
+    Fish fated for the barge while it is away wait in the forebay."""
+
+    def __init__(self, w, h):
+        self.w = w
+        self.top = h - len(BARGE_LINES)
+        self.x = BARGE_DOCK_X
+        self.state = "docked"       # docked -> leaving -> away -> returning -> docked
+        self.timer = 0
+        self.cargo = []             # Fish on board; their x/y are relative to the barge
+        self.boarding = []          # Fish swimming from the forebay to the hold
+
+    def hold_entry(self):
+        """Absolute (x, y) where a boarding fish drops into the hold."""
+        x_min, x_max, y_min, y_max = CARGO_HOLD
+        return self.x + (x_min + x_max) // 2, self.top + y_min
+
+    def update(self, fish_list):
+        if self.state == "docked":
+            self.timer += 1
+            for fish in fish_list:
+                if fish.stage == "to_barge":
+                    fish.stage = "boarding"
+                    self.boarding.append(fish)
+            target = self.hold_entry()
+            for fish in list(self.boarding):
+                if fish.step_toward(*target):
+                    self.boarding.remove(fish)
+                    fish.stage = "aboard"
+                    fish.x, fish.y = target[0] - self.x, target[1] - self.top   # now relative
+                    fish.dx = 0
+                    self.cargo.append(fish)
+            departing = any(f.curr_location != "barge_loading" for f in self.cargo)
+            if departing and not self.boarding and self.timer >= BARGE_MIN_DWELL:
+                self.state = "leaving"
+
+        elif self.state == "leaving":
+            self.x += BARGE_SPEED
+            if self.x >= self.w:                    # fully off screen
+                for fish in self.cargo:
+                    fish.stage = "shipped"
+                self.cargo = []
+                self.state, self.timer = "away", 0
+
+        elif self.state == "away":
+            self.timer += 1
+            if self.timer >= BARGE_AWAY_FRAMES:
+                self.state = "returning"
+                self.x = self.w - 1                 # comes back in from the right edge
+
+        elif self.state == "returning":
+            self.x = max(BARGE_DOCK_X, self.x - BARGE_SPEED)
+            if self.x == BARGE_DOCK_X:
+                self.state, self.timer = "docked", 0
+
+        for fish in self.cargo:
+            fish.wander(*CARGO_HOLD)
+
+    def _put(self, stdscr, y, x, text, attr=0):
+        """addstr clipped at the right edge (the last column is never written)."""
+        visible = self.w - 1 - x
+        if visible > 0:
+            stdscr.addstr(y, x, text[:visible], attr)
+
+    def draw(self, stdscr):
+        water = (BARGE_WATER * (self.w // len(BARGE_WATER) + 1))[:self.w - 1]
+        stdscr.addstr(self.top + len(BARGE_HULL), 0, water)        # the river, full width
+        hull = BARGE_HULL_LEFT if self.state == "returning" else BARGE_HULL
+        for i, line in enumerate(hull):
+            self._put(stdscr, self.top + i, self.x, line)
+        for fish in self.cargo:
+            pic = "o" if fish.curr_alive else "x"
+            self._put(stdscr, self.top + fish.y, self.x + fish.x, pic, fish.color())
 
 @dataclass
 class Fish:
@@ -127,9 +238,18 @@ class Fish:
         """Advance one frame. The trace events set curr_passage / curr_location;
         this turns them into movement: swim to the passage door, wander inside
         its box, then swim out the far door once the fish has left the dam."""
+        if self.stage in BARGE_STAGES:                       # the Barge moves these
+            return
+
         box = passage_boundaries.get(self.curr_passage)      # None if no passage yet
         left_dam = self.curr_location in LEFT_DAM
         forebay_x_max = forebay_boundary - len(RIGHT) - 1
+
+        if self.curr_location.startswith("barge_"):          # fated for the barge:
+            self.stage = "to_barge"                          # wait in the forebay until
+            self.in_dam = False                              # the Barge is docked to board
+            self.wander(1, forebay_x_max, y_min_dam, y_max_dam)
+            return
 
         if self.curr_alive:
             # ---- stage transitions ----
@@ -160,6 +280,7 @@ class Fish:
                     if not self.waypoints:
                         self.stage = "inside" if self.stage == "entering" else "tailrace"
                 tl, tr, bl, br = box
+                
                 # drawn as a single 'o' while it is at/through the walls
                 self.in_dam = tl[0] <= self.x + len(RIGHT) and self.x <= tr[0]
 
@@ -172,7 +293,12 @@ class Fish:
                 self.in_dam = False
                 self.wander(tailrace_boundary + 1, self.w - len(RIGHT) - 1, y_min_dam, y_max_dam)
 
+    def color(self):
+        return curses.color_pair(1 + self.id % len(FISH_COLORS) if self.curr_alive else DEAD_PAIR)
+
     def draw(self, stdscr):
+        if self.stage in BARGE_STAGES:                       # drawn by the Barge, or gone
+            return
         self.pic = RIGHT if self.dx > 0 else LEFT
         if not self.curr_alive:
             if self.pic == RIGHT:
@@ -185,8 +311,7 @@ class Fish:
             else:
                 self.pic = 'x'
                 
-        pair = 1 + self.id % len(FISH_COLORS) if self.curr_alive else DEAD_PAIR
-        stdscr.addstr(self.y, self.x, self.pic, curses.color_pair(pair))
+        stdscr.addstr(self.y, self.x, self.pic, self.color())
 
 def fish_state(dx, x, y, time):
     
@@ -229,6 +354,8 @@ def main(stdscr):
     left = w // 2 - 10
     dam_bottom = top + len(names) * (SLOT_H + 1)    # same formula as draw_dam
     y_min, y_max = top + 1, dam_bottom - 1          # rows inside the dam's outline
+    bottom = h
+    right = w
     
     y_fish = y
     x_fish = 1
@@ -237,6 +364,11 @@ def main(stdscr):
     existing_fish = {}
     finishing_fish = {}
     
+    need_h = dam_bottom + 1 + len(BARGE_LINES)      # the barge sails under the dam
+    if h < need_h or w < BARGE_W + 2:
+        raise SystemExit(f"Terminal is {w}x{h}; need at least {BARGE_W + 2}x{need_h}")
+    barge = Barge(w, h)
+
     for frame in frames:
         if stdscr.getch() == ord("q"):          # waits up to 100 ms: one frame per tick
             return
@@ -265,6 +397,9 @@ def main(stdscr):
         dam_boundaries_x1 = passage_boundaries["SPILLWAY"][0][0]
         dam_boundaries_x2 = passage_boundaries["SPILLWAY"][1][0]
         
+        barge.update(existing_fish.values())
+        barge.draw(stdscr)
+
         # stdscr.addstr(top + 10, dam_boundaries_x1, "0")
         # stdscr.addstr(top + 10, dam_boundaries_x2, "0")
         

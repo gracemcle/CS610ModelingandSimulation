@@ -337,8 +337,8 @@ class JuvenileFishFacility:
             if self.rng.random() < h[fish.species]["pit_tag_loss"]:
                 fish.tag_lost = True
                 fish.handling = "tagged_tag_lost"
-            fish.destination = "transport"
-            fish.fate = "transported"   # replaced by a death if the trip kills it
+            fish.destination = "truck"
+            fish.fate = "trucked"   # replaced by a death if the truck trip kills it
             env.process(self.truck.transport_fish(fish))
 
     # Transport (raceway fish)
@@ -360,7 +360,8 @@ class JuvenileFishFacility:
         yield env.timeout(next_time - env.now)
         for fish in self.raceway:
             fish.raceway_out = env.now
-            fish.fate = "transported"   # replaced by a death if the barge trip kills it
+            fish.destination = "barge"
+            fish.fate = "barged"   # replaced by a death if the barge trip kills it
             env.process(self.barge.transport_fish(fish))
         self.raceway.clear()
         self._departure_pending = False

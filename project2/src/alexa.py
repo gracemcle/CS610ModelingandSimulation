@@ -90,7 +90,7 @@ class BargeTransport:
         yield self.env.timeout(self.unloading_time)
 
         fish.released_time = self.env.now
-        fish.location = "release_site"
+        fish.location = f"{self.name}_release_site"
 
         # evaluate survival
         self.evaluate_survival(fish)
@@ -122,9 +122,9 @@ class BargeTransport:
 
         if not fish.delayed_survived:
 
-            fish.die("delayed_mortality")
+            fish.die(f"{self.name}_delayed_mortality")
 
-            fish.cause_of_death = "delayed_mortality"
+            fish.cause_of_death = f"{self.name}_delayed_mortality"
 
     def summarize(self):
         fish = self.fish
