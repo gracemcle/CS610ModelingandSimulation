@@ -1,12 +1,14 @@
 {
   "_notes": {
     "source": "Alexa default values.",
-    "barge_operations": "capacity_fish is the loading capacity; departures_per_day sets the facility's raceway schedule",
+    "barge_operations": "capacity_fish is the loading capacity; departure_hour is the hour of day the barge leaves (loading starts loading_time_h earlier; fish that miss loading wait for the next one). PLACEHOLDER: 8 = once each morning, no source found for the exact time. first_departure_day = 2: no barge on day 1, so fish can collect in the raceway first. departures_per_day > 1 adds evenly spaced trips after it",
     "species_data": "direct_survival = survive the trip; delayed_survival = survive after release"
   },
   "barge_operations": {
     "capacity_fish": 2000,
     "departures_per_day": 1,
+    "departure_hour": 8,
+    "first_departure_day": 2,
     "travel_time_h": 36.0,
     "loading_time_h": 2.0,
     "unloading_time_h": 1.0

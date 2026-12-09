@@ -5,10 +5,10 @@
     "probabilities": "PLACEHOLDER (sampled = sent to the holding tank for tagging, pit_detect, facility_mortality)",
     "raceway_capacity": "PLACEHOLDER",
     "routing": "PLACEHOLDER policy, confirm from facility docs",
-    "transport schedule": "set by barge departures_per_day in barge_default.json",
+    "transport schedule": "set by barge departure_hour and departures_per_day in barge_default.json",
     "handling": "Table 3.2, per species, applied to sampled fish; each step is conditional on the one before: size_ineligible = wrong size / (handled - previously tagged); condition_excluded = excluded / met criteria; tagged = tagged / (met - excluded); tagging_mortality and pit_tag_loss = count / tagged. previously_tagged is the published share of handled fish already tagged, used only to check the simulation (the tags themselves are set when fish are generated, from pit_tag_rate in passage_default.json)",
     "tagging": "PNNL-29052 section 3 tagging procedure, run the morning after collection: session_window_h 2-4 h, batch_size 15-25 fish netted at a time, knockdown_h 2-3 min (one anesthetist, one fish at a time), surgeons 2-4 in a preset order, surgery_h 30-40 s, blade_uv_h 5 min, bucket_size 3-6 fish per recovery bucket, recovery_h 12-30 h before transport. PLACEHOLDERS (not in the report text): session_start_hour, net_batch_h, data_station_h, blades_per_surgeon (1 = surgeon waits for the UV)",
-    "operating_mode": "return_to_river (default): untagged fish go back to the river and only fish tagged here are transported (trucked for release). collect_for_transport: untagged fish not sent to the river wait in the raceway (raceway_capacity) for the barge's departures"
+    "operating_mode": "collect_for_transport (default): JBS fish wait in the raceway (raceway_capacity) for the barge's departures; pit_detected_go_to_river and sampled_go_to_river can send those groups to the river instead. return_to_river: fish go back to the river. In both modes fish tagged here are trucked for release"
   },
   "service_times_h": {
     "separator": 0.05,
@@ -20,9 +20,9 @@
     "facility_mortality": 0.01
   },
   "raceway_capacity": 150,
-  "operating_mode": "return_to_river",
-  "pit_detected_go_to_river": true,
-  "sampled_go_to_river": true,
+  "operating_mode": "collect_for_transport",
+  "pit_detected_go_to_river": false,
+  "sampled_go_to_river": false,
   "handling": {
     "CH1": {
       "previously_tagged": 0.0313,
