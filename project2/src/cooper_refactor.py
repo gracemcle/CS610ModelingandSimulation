@@ -8,9 +8,9 @@ passage.JBS: once a fish has come down the flume, the JBS hands it over with
 Route through the facility:
 
   separator (passive bars: a fixed delay, no queue)
-    |-- not sampled: PIT scan -> river. Only in the "collect_for_transport"
-    |                operating mode do untagged fish go to the raceway instead,
-    |                then the barge on the barge's departure schedule
+    |-- not sampled: PIT scan -> raceway -> barge, on the barge's departure
+    |                schedule ("collect_for_transport" operating mode, the
+    |                default), or -> river ("return_to_river")
     |-- sampled: post-collection holding tank, then the next morning's tagging
         session (PNNL-29052 section 3 procedure):
           anesthetist nets a batch of 15-25 fish, knocks them down one at a
@@ -86,7 +86,6 @@ class JuvenileFishFacility:
         self.sampled_go_to_river = cfg["sampled_go_to_river"]
 
         self.barge = barge if barge is not None else BargeTransport(env, rng=self.rng)
-        self.transport_interval = 24 / self.barge.departures_per_day
         # Fish tagged here are trucked to their release site after recovery
         self.truck = truck if truck is not None else BargeTransport(
             env, TRUCK_CONFIG, rng=self.rng, name="truck")
@@ -100,7 +99,6 @@ class JuvenileFishFacility:
         self.sessions = []
         self.recovery_peak = 0
         self._in_recovery = 0
-        self._departure_pending = False
         self._session_pending = False
 
     # Helpers
@@ -185,7 +183,7 @@ class JuvenileFishFacility:
             fish.raceway_in = self.env.now
             self.raceway.append(fish)
             self.raceway_peak = max(self.raceway_peak, len(self.raceway))
-            self._schedule_departure()
+            self.env.process(self._raceway_to_barge(fish))
         else:
             # Full: divert to the river (assumption, can be changed later)
             fish.destination = "river"
@@ -198,7 +196,7 @@ class JuvenileFishFacility:
     def _schedule_session(self):
         """Start the next morning's session if none is pending.
 
-        Like the transport departures, sessions are only scheduled while fish
+        Like the barge departures, sessions are only scheduled while fish
         are waiting, so env.run() can still finish.
         """
         if not self._session_pending:
@@ -343,28 +341,14 @@ class JuvenileFishFacility:
 
     # Transport (raceway fish)
 
-    def _schedule_departure(self):
-        """Start a departure for the next transport time if none is pending.
-
-        Departures run on a fixed schedule (every transport_interval hours),
-        but only while there are fish in the raceways. A loop that never ends
-        would keep env.run() in passage.py from ever returning.
-        """
-        if not self._departure_pending:
-            self._departure_pending = True
-            self.env.process(self._departure())
-
-    def _departure(self):
-        env = self.env
-        next_time = (env.now // self.transport_interval + 1) * self.transport_interval
-        yield env.timeout(next_time - env.now)
-        for fish in self.raceway:
-            fish.raceway_out = env.now
-            fish.destination = "barge"
-            fish.fate = "barged"   # replaced by a death if the barge trip kills it
-            env.process(self.barge.transport_fish(fish))
-        self.raceway.clear()
-        self._departure_pending = False
+    def _raceway_to_barge(self, fish):
+        """Hold a fish in the raceway until the barge it is loaded on departs.
+        The barge keeps the schedule (departure_hour in barge_default.json)."""
+        yield self.env.process(self.barge.transport_fish(fish))
+        self.raceway.remove(fish)
+        fish.raceway_out = self.env.now
+        fish.destination = "barge"
+        fish.fate = "barged"   # replaced by a death if the barge trip kills it
 
     # Summary
 

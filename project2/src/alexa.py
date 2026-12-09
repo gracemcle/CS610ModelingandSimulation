@@ -2,8 +2,14 @@ import json
 from collections import Counter
 from pathlib import Path
 
+import matplotlib.pyplot as plt
 import numpy as np
 import simpy
+from rich.columns import Columns
+from rich.console import Console
+from rich.panel import Panel
+from rich.table import Table
+from rich.text import Text
 
 DEFAULT_CONFIG = Path(__file__).resolve().parent.parent / "config" / "barge_default.json"
 
@@ -28,6 +34,10 @@ class BargeTransport:
 
         self.capacity = ops["capacity_fish"]
         self.departures_per_day = ops["departures_per_day"]
+        # Hour of day the (first) trip leaves; without one the vehicle has no
+        # schedule and loads as soon as fish arrive (the truck)
+        self.departure_hour = ops.get("departure_hour")
+        self.first_departure_day = ops.get("first_departure_day", 1)  # 1 = first day
         self.travel_time = ops["travel_time_h"]
         self.loading_time = ops["loading_time_h"]
         self.unloading_time = ops["unloading_time_h"]
@@ -35,65 +45,98 @@ class BargeTransport:
         self.species_data = config["species_data"]
 
         # raceway/loading area
-        self.loading_facility = simpy.Resource(
-            env,
-            capacity=self.capacity
-        )
+        self.loading_facility = simpy.Resource(env,capacity=self.capacity)
         self.queue_lengths = []
+        self.waiting_fish = []
+        self.departure_events = {}
+
+        self.scheduler_running = False
 
     def transport_fish(self, fish):
-        """
-        Main process called by the simulation.
-
-        Example:
-        env.process(barge.transport_fish(fish))
-        """
 
         fish.transport_method = self.name
-        fish.location = f"{self.name}_loading"
+        fish.location = f"waiting_for_{self.name}"
+
         self.fish.append(fish)
 
-        # raceway_in / raceway_out are set by the fish facility
         arrival_time = self.env.now
 
-        queue_length = len(self.loading_facility.queue)
-        self.queue_lengths.append(queue_length)
+        # Add fish to waiting queue
+        self.waiting_fish.append((fish, arrival_time))
+        self.queue_lengths.append(len(self.waiting_fish))
+
         if self.verbose:
-            print(f"Fish {fish.id} reached loading at {self.env.now}, "
-                  f"queue length = {queue_length}")
+            print(f"Fish {fish.id} entered queue at {self.env.now:.2f}")
 
-        # wait for loading access
-        with self.loading_facility.request() as req:
+        # Wait until assigned to a departing barge
+        departure_event = self.env.event()
+        self.departure_events[fish.id] = departure_event
+        if not self.scheduler_running:
+            self.scheduler_running = True
+            self.env.process(self.barge_scheduler())
+        yield departure_event
 
-            yield req
+    def next_loading_time(self):
+        """When loading starts for the next scheduled departure after now."""
+        interval = 24 / self.departures_per_day
+        first = (self.first_departure_day - 1) * 24 + self.departure_hour - self.loading_time
+        trips = np.floor((self.env.now - first) / interval + 1e-9) + 1
+        return first + max(trips, 0) * interval
 
-            fish.loading_wait = self.env.now - arrival_time
+    def barge_scheduler(self):
+        """Load and send off the waiting fish at each scheduled departure.
+
+        Runs only while fish are waiting: a loop that never ends would keep
+        env.run() in passage.py from ever returning.
+        """
+        while self.waiting_fish:
+
+            if self.departure_hour is not None:
+                yield self.env.timeout(self.next_loading_time() - self.env.now)
+
+            # Select fish for departure
+            batch = self.waiting_fish[:self.capacity]
+
+            self.waiting_fish = self.waiting_fish[self.capacity:]
+
+            self.queue_lengths.append(len(self.waiting_fish))
 
             if self.verbose:
-                print(f"Fish {fish.id} waited {fish.loading_wait:.2f} hours")
+                print(f"{self.name.capitalize()} loading at {self.env.now:.2f} "
+                    f"with {len(batch)} fish")
 
-            yield self.env.timeout(self.loading_time)
+            self.env.process(self.transport_batch(batch))
 
+        self.scheduler_running = False
+
+    def transport_batch(self, batch):
+
+        # Load fish
+        for fish, arrival_time in batch:
+            fish.location = f"{self.name}_loading"
+        yield self.env.timeout(self.loading_time)
+        for fish, arrival_time in batch:
+            fish.loading_wait = self.env.now - arrival_time
             fish.barge_loaded_time = self.env.now
+            fish.barge_departure_time = self.env.now
+            fish.location = f"{self.name}_in_transit"
+            self.departure_events[fish.id].succeed()
 
-        # depart
-        fish.barge_departure_time = self.env.now
-        fish.location = f"{self.name}_in_transit"
-
-        # travel downriver
+        # Travel together
         yield self.env.timeout(self.travel_time)
-
-        fish.barge_arrival_time = self.env.now
-        fish.location = f"{self.name}_unloading"
-
-        # unload fish
+        for fish, arrival_time in batch:
+            fish.barge_arrival_time = self.env.now
+            fish.location = f"{self.name}_unloading"
+        # Unload together
         yield self.env.timeout(self.unloading_time)
+        for fish, arrival_time in batch:
+            fish.released_time = self.env.now
+            fish.location = f"{self.name}_release_site"
+            self.evaluate_survival(fish)
+            if self.verbose:
+                print(f"Fish {fish.id} released at "
+                    f"{self.env.now:.2f}")
 
-        fish.released_time = self.env.now
-        fish.location = f"{self.name}_release_site"
-
-        # evaluate survival
-        self.evaluate_survival(fish)
 
     def evaluate_survival(self, fish):
 
@@ -103,106 +146,186 @@ class BargeTransport:
         delayed_survival = species_info["delayed_survival"]
 
         # direct transport survival
-        fish.direct_survived = bool(
-            self.rng.random() < direct_survival
-        )
+        fish.direct_survived = bool(self.rng.random() < direct_survival)
 
         if not fish.direct_survived:
-
             fish.die(f"{self.name}_transport")
-
             fish.cause_of_death = "direct_transport"
-
             return
 
         # delayed mortality
-        fish.delayed_survived = bool(
-            self.rng.random() < delayed_survival
-        )
+        fish.delayed_survived = bool(self.rng.random() < delayed_survival)
 
         if not fish.delayed_survived:
-
             fish.die(f"{self.name}_delayed_mortality")
-
             fish.cause_of_death = f"{self.name}_delayed_mortality"
 
     def summarize(self):
         fish = self.fish
         print(f"\n{self.name.capitalize()} transport: {len(fish)} fish loaded")
         if not fish:
+            self.visualize()
             return
         released = [f for f in fish if f.released_time > 0]
         print(f"  Reached release site: {len(released)} of {len(fish)}")
-        for fate, count in sorted(Counter(f.fate for f in released).items()):
-            print(f"    {fate:<26} {count:>6}  ({count / len(released):.3f})")
-        print(f"  Mean loading wait (h): {np.mean([f.loading_wait for f in fish]):.2f}, "
-              f"max loading queue: {max(self.queue_lengths)}")
+        if released:
+            for fate, count in sorted(Counter(f.fate for f in released).items()):
+                print(f" {fate:<26} {count:>6} ({count / len(released):.3f})")
+        completed = [f for f in fish if f.released_time > 0]
 
+        if completed:
+            print(f"Mean loading wait (h): "
+                f"{np.mean([f.loading_wait for f in completed]):.2f}")
 
-from dataclasses import dataclass, field
+        print(f"Max loading queue: {max(self.queue_lengths, default=0)}")
+        self.visualize()
 
+    def visualize(self, console=None):
+        """Render Rich summary charts for this transport's completed trips."""
+        console = console or Console()
+        completed = [f for f in self.fish if f.released_time > 0]
+        in_progress = len(self.fish) - len(completed)
+        alive = sum(f.alive for f in completed)
+        survival = f"{alive / len(completed):.1%}" if completed else "n/a"
 
-@dataclass
-class Fish:
-    id: int
-    species: str
-    t_arrive: float
+        summary = Table.grid(padding=(0, 2))
+        summary.add_column(style="bold")
+        summary.add_column(justify="right")
+        summary.add_row("Fish assigned", str(len(self.fish)))
+        summary.add_row("Trips completed", str(len(completed)))
+        summary.add_row("Still in progress", str(in_progress))
+        summary.add_row("Survived transport and delayed mortality", survival)
+        console.print(Panel(summary, title=f"{self.name.capitalize()} transport", border_style="cyan"))
 
-    alive: bool = True
-    fate: str = ""
-    location: str = ""
+        outcomes = Counter(
+            f.fate if f.released_time > 0 else f"In progress: {f.location or 'unknown'}"
+            for f in self.fish)
+        outcome_table = Table(title="Trip outcomes", show_header=True, header_style="bold")
+        outcome_table.add_column("Outcome")
+        outcome_table.add_column("Fish", justify="right")
+        outcome_table.add_column("Share", justify="right")
+        outcome_table.add_column("Count")
+        max_outcome = max(outcomes.values(), default=0)
+        for outcome, count in sorted(outcomes.items()):
+            style = "red" if outcome.startswith("died_") else "green"
+            bar_width = max(1, round(count / max_outcome * 24)) if max_outcome else 0
+            outcome_table.add_row(
+                outcome,
+                str(count),
+                f"{count / len(self.fish):.1%}" if self.fish else "0.0%",
+                Text("#" * bar_width, style=style),
+            )
 
-    raceway_in: float = 0.0
-    raceway_out: float = 0.0
+        wait_times = [f.loading_wait for f in completed]
+        stage_durations = [
+            ("Loading wait", float(np.mean(wait_times)) if wait_times else 0.0),
+            ("Loading", self.loading_time),
+            ("Travel", self.travel_time),
+            ("Unloading", self.unloading_time),
+        ]
+        duration_table = Table(title="Average trip stage duration (hours)", show_header=True,
+                               header_style="bold")
+        duration_table.add_column("Stage")
+        duration_table.add_column("Hours", justify="right")
+        duration_table.add_column("Duration")
+        max_duration = max((duration for _, duration in stage_durations), default=0.0)
+        for stage, duration in stage_durations:
+            bar_width = max(1, round(duration / max_duration * 24)) if max_duration else 0
+            duration_table.add_row(
+                stage,
+                f"{duration:.2f}",
+                Text("#" * bar_width, style="bright_blue"),
+            )
 
-    loading_wait: float = 0.0
-    barge_loaded_time: float = 0.0
-    barge_departure_time: float = 0.0
-    barge_arrival_time: float = 0.0
-    released_time: float = 0.0
+        console.print(Columns([Panel(outcome_table, border_style="green"),
+            Panel(duration_table, border_style="blue"),
+        ], equal=True, expand=True))
 
-    direct_survived: bool = True
-    delayed_survived: bool = True
+                # SIMULATION RESULTS
 
-    transport_method: str = ""
+        print("\n========== SIMULATION RESULTS ==========")
 
-    cause_of_death: str = ""
+        print("Total Fish:", len(self.fish))
+        print("Fish Released:", len(completed))
+        print("Fish Still in System:", len(self.fish) - len(completed))
 
-    def die(self, where):
-        self.alive = False
-        self.fate = f"died_{where}"
+        if not completed:
+            print("No completed trips to visualize.")
+            return
 
-if __name__ == "__main__":
+        # Survival statistics
+        direct_survivors = sum(
+            f.direct_survived is True for f in completed
+        )
 
-    env = simpy.Environment()
+        final_survivors = sum(
+            f.alive for f in completed)
 
-    barge = BargeTransport(env, verbose=True)  # or pass another JSON path
+        print("Direct Survivors:", direct_survivors)
+        print("Final Survivors:", final_survivors)
 
-    fish1 = Fish(
-        id=1,
-        species="CH0",
-        t_arrive=0
-    )
+        print(
+            "Direct Survival Rate:",
+            f"{100 * direct_survivors / len(completed):.2f}%"
+        )
 
-    env.process(
-        barge.transport_fish(fish1)
-    )
+        print(
+            "Final Survival Rate:",
+            f"{100 * final_survivors / len(completed):.2f}%"
+        )
 
-    env.run()
+        # Transportation statistics
+        wait_times = [
+            f.loading_wait for f in completed
+        ]
 
-    
-    print("\nRESULTS")
-    print("-------------------")
-    print("Fish ID:", fish1.id)
-    print("Species:", fish1.species)
-    print("Alive:", fish1.alive)
-    print("Fate:", fish1.fate)
-    print("Raceway In:", fish1.raceway_in)
-    print("Loaded:", fish1.barge_loaded_time)
+        print(
+            "Average Loading Wait:",
+            f"{np.mean(wait_times):.2f} hours"
+        )
 
-    print("Departed:", fish1.barge_departure_time)
-    print("Arrived:", fish1.barge_arrival_time)
-    print("Released:", fish1.released_time)
-    print("Direct Survival:", fish1.direct_survived)
-    print("Delayed Survival:", fish1.delayed_survived)
-    print("Cause of Death:", fish1.cause_of_death)
+        print("========================================")
+
+        # Survival bar chart
+        plt.figure(figsize=(7, 5))
+
+        plt.bar(
+            ["Released", "Direct Survivors", "Final Survivors"],
+            [len(completed), direct_survivors, final_survivors],
+            color=["steelblue", "mediumseagreen", "darkorchid"]
+        )
+
+        plt.ylabel("Number of Fish")
+        plt.title("Fish Survival Results")
+        plt.show()
+
+        # Loading wait-time histogram
+        plt.figure(figsize=(8, 5))
+
+        plt.hist(
+            wait_times,
+            bins=20,
+            color="steelblue",
+            edgecolor="black"
+        )
+
+        plt.xlabel("Waiting Time (hours)")
+        plt.ylabel("Number of Fish")
+        plt.title("Fish Loading Wait Times")
+        plt.show()
+
+        # Final survival pie chart
+        survived = final_survivors
+        died = len(completed) - survived
+
+        plt.figure(figsize=(6, 6))
+
+        plt.pie(
+            [survived, died],
+            labels=["Survived", "Died"],
+            colors=["mediumseagreen", "salmon"],
+            autopct="%1.1f%%"
+        )
+
+        plt.title("Final Fish Survival Outcomes")
+        plt.show()

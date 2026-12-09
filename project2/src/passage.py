@@ -4,8 +4,9 @@ Fish arrive at the forebay, wait (with predation risk), pick a passage
 (unmodified spill bay, RSW, turbine, or juvenile bypass system), survive or
 die according to route survival, then either leave through the tailrace
 (with predation risk) or travel through the bypass to the fish facility
-(cooper_refactor.JuvenileFishFacility), which sends raceway fish on to the
-barge (alexa.BargeTransport). Fish tagged at the facility are trucked
+(cooper_refactor.JuvenileFishFacility). Bypassed fish wait in the facility's
+raceway for the next barge, which takes them downstream (alexa.BargeTransport).
+Only JBS fish are barged. The few that are tagged at the facility are trucked
 to release with the same class (config/truck_default.json).
 
 Each component reads its own JSON config (see config/):
@@ -27,7 +28,7 @@ from typing import Any
 import numpy as np
 import simpy
 from functools import partial, wraps
-from scipy import stats
+from scipy import optimize, stats
 
 from alexa import BargeTransport
 from cooper_refactor import JuvenileFishFacility
@@ -75,13 +76,26 @@ def gather_trace(t, prio, eid, event):
 
 class TruncatedLognormal:
     """Lognormal fitted to a published median and mean, shifted to start at
-    `floor` and truncated at `hi`. Built once, then sampled many times."""
+    `floor` and truncated at `hi`. The spread is solved so that the mean after
+    truncation equals the published mean. Built once, then sampled many times."""
 
     def __init__(self, floor, mean, median, hi):
         m, med = mean - floor, median - floor
         if med <= 0 or m <= med:
             raise ValueError("need floor < median < mean for a right-skewed lognormal")
-        sigma = np.sqrt(2 * np.log(m / med))
+        a = np.log((hi - floor) / med)
+
+        def mean_error(s):  # truncated mean minus the published mean
+            return (med * np.exp(s * s / 2) * stats.norm.cdf(a / s - s)
+                    / stats.norm.cdf(a / s)) - m
+
+        # truncation lowers the mean, so start at the untruncated spread and widen
+        low = high = np.sqrt(2 * np.log(m / med))
+        while mean_error(high) < 0:
+            low, high = high, high + 0.05
+            if high > 10:
+                raise ValueError("mean is too large for this median and max")
+        sigma = optimize.brentq(mean_error, low, high) if high > low else low
         self.dist = stats.lognorm(s=sigma, scale=med, loc=floor)
         self.lo, self.hi = self.dist.cdf(floor), self.dist.cdf(hi)
 
@@ -219,7 +233,6 @@ class Dam:
         self.rng = rng
         self.species = config["species"]
         self.hazard = config["predation_hazard_per_h"]
-        self.pool_collection_rate = config["pool_collection"]["rate"]
         self.day_start = config["daylight_hours"]["start"]
         self.day_end = config["daylight_hours"]["end"]
 
@@ -259,17 +272,6 @@ class Dam:
         env, rng, sp = self.env, self.rng, fish.species
         fish.location = "forebay"
 
-        # Some fish entering the forebay are collected in the LGR pool and
-        # barged; the barge's trip and delayed mortality apply to them
-        if rng.random() < self.pool_collection_rate:
-            fish.location = "pool"
-            fish.destination = "barge"
-            fish.fate = "barged_from_pool"   # replaced by a death if the barge kills it
-            fish.times["pool_collected"] = env.now
-            diag(env, fish, "collected in the LGR pool for the barge")
-            yield env.process(self.barge.transport_fish(fish))
-            return
-
         # Forebay: wait, with predation risk
         t = self.forebay_dist[sp].sample(rng)
         diag(env, fish, f"waits {t:.2f} h in the forebay")
@@ -290,8 +292,9 @@ class Dam:
             diag(env, fish, f"died passing the {fish.passage}")
             return
 
-        # Bypassed fish go to the facility instead of the tailrace. The facility
-        # sets the fate (released, trucked, barged, died_facility, ...).
+        # Bypassed fish go to the facility instead of the tailrace, then onto the
+        # barge at its next departure. The facility sets the fate (barged,
+        # trucked, died_facility, ...).
         if fish.passage == "JBS":
             yield env.process(self.jbs.bypass_to_facility(fish))
             diag(env, fish, f"left the fish facility: {fish.fate}")
@@ -463,9 +466,9 @@ def summarize(dam, all_fish, species="CH1"):
               f"mean {np.mean(waits):.2f} h; "
               f"max fish in one gatewell {max(g.max_count for g in dam.jbs.gatewells)}")
 
-    dam.facility.summarize()
-    dam.truck.summarize()
-    dam.barge.summarize()
+    # dam.facility.summarize()
+    # dam.truck.summarize()
+    # dam.barge.summarize()
 
 
 if __name__ == "__main__":
